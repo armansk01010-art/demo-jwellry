@@ -3,149 +3,312 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
-import { ArrowUpRight } from 'lucide-react';
-import heroEditorialImg from './assets/images/hero_editorial_studio_1797231515633.jpg';
+import React, { useState, useEffect } from 'react';
+import { ShoppingBag } from 'lucide-react';
+import { storeConfig } from './config/storeConfig';
+import { ActiveRoute, CartItem, ProductConfig } from './types/store';
+import { Navbar } from './components/Navbar';
+import { HomeView } from './components/HomeView';
+import { CatalogView } from './components/CatalogView';
+import { ProductDetailView } from './components/ProductDetailView';
+import { ContactView } from './components/ContactView';
+import { Footer } from './components/Footer';
+import { CartCheckoutModal } from './components/CartCheckoutModal';
+import { SearchOverlay } from './components/SearchOverlay';
+import { WishlistModal } from './components/WishlistModal';
+
+function parseHashRoute(): ActiveRoute {
+  const hash = window.location.hash.replace(/^#\/?/, '');
+  if (!hash) return { page: 'home' };
+  const parts = hash.split('/').filter(Boolean);
+  if (parts[0] === 'category' && parts[1]) {
+    return { page: 'category', slug: parts[1] };
+  }
+  if (parts[0] === 'product' && parts[1]) {
+    return { page: 'product', slug: parts[1] };
+  }
+  if (parts[0] === 'contact') {
+    return { page: 'contact' };
+  }
+  return { page: 'home' };
+}
+
+function routeToHash(route: ActiveRoute): string {
+  if (route.page === 'home') return '#/';
+  if (route.page === 'category') return `#/category/${route.slug}`;
+  if (route.page === 'product') return `#/product/${route.slug}`;
+  if (route.page === 'contact') return '#/contact';
+  return '#/';
+}
 
 export default function App() {
-  const shouldReduceMotion = useReducedMotion();
-  const [imageFailed, setImageFailed] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [activeRoute, setActiveRoute] = useState<ActiveRoute>(parseHashRoute);
+  const [searchTerm, setSearchTerm] = useState('');
 
-  const ease = [0.16, 1, 0.3, 1] as const;
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    try {
+      const raw = localStorage.getItem('store_template_cart');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [wishlistIds, setWishlistIds] = useState<number[]>(() => {
+    try {
+      const raw = localStorage.getItem('store_template_wishlist');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [cartOpen, setCartOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [wishlistOpen, setWishlistOpen] = useState(false);
+
+  // Sync browser hash navigation
+  useEffect(() => {
+    const onHashChange = () => {
+      setActiveRoute(parseHashRoute());
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  // Update SEO document title dynamically from storeConfig + active route
+  useEffect(() => {
+    const { brand, categories, products } = storeConfig;
+    if (activeRoute.page === 'home') {
+      document.title = `${brand.name} | ${brand.tagline}`;
+    } else if (activeRoute.page === 'category') {
+      const cat = categories.find((c) => c.slug === activeRoute.slug);
+      document.title = `${brand.name} | ${cat ? cat.name : 'All Apparel'}`;
+    } else if (activeRoute.page === 'product') {
+      const prod = products.find((p) => p.slug === activeRoute.slug);
+      document.title = `${prod ? prod.name : 'Product'} | ${brand.name}`;
+    } else if (activeRoute.page === 'contact') {
+      document.title = `Contact | ${brand.name}`;
+    }
+  }, [activeRoute]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('store_template_cart', JSON.stringify(cart));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [cart]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('store_template_wishlist', JSON.stringify(wishlistIds));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [wishlistIds]);
+
+  const navigate = (route: ActiveRoute, nextSearchTerm?: string) => {
+    if (nextSearchTerm !== undefined) {
+      setSearchTerm(nextSearchTerm);
+    }
+    const targetHash = routeToHash(route);
+    if (window.location.hash !== targetHash) {
+      window.location.hash = targetHash;
+    }
+    setActiveRoute(route);
+  };
+
+  const handleAddToCart = (
+    product: ProductConfig,
+    quantity = 1,
+    selectedSize?: string,
+    selectedColor?: string
+  ) => {
+    if (!product.inStock) return;
+    const sizeToUse = selectedSize ?? product.sizes?.[0];
+    const colorToUse = selectedColor ?? product.colors?.[0]?.name;
+
+    setCart((prev) => {
+      const existingIdx = prev.findIndex(
+        (item) =>
+          item.product.id === product.id &&
+          item.selectedSize === sizeToUse &&
+          item.selectedColor === colorToUse
+      );
+      if (existingIdx !== -1) {
+        return prev.map((item, i) =>
+          i === existingIdx
+            ? { ...item, quantity: item.quantity + quantity }
+            : item
+        );
+      }
+      return [
+        ...prev,
+        {
+          product,
+          quantity,
+          selectedSize: sizeToUse,
+          selectedColor: colorToUse,
+        },
+      ];
+    });
+
+    setCartOpen(true);
+  };
+
+  const handleUpdateQty = (index: number, qty: number) => {
+    if (qty <= 0) {
+      handleRemoveItem(index);
+      return;
+    }
+    setCart((prev) =>
+      prev.map((item, i) => (i === index ? { ...item, quantity: qty } : item))
+    );
+  };
+
+  const handleRemoveItem = (index: number) => {
+    setCart((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleToggleWishlist = (productId: number) => {
+    setWishlistIds((prev) =>
+      prev.includes(productId)
+        ? prev.filter((id) => id !== productId)
+        : [...prev, productId]
+    );
+  };
+
+  const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const wishlistProducts = storeConfig.products.filter((p) =>
+    wishlistIds.includes(p.id)
+  );
 
   return (
-    <div className="min-h-svh bg-ivory text-charcoal flex flex-col justify-between selection:bg-bronze selection:text-ivory">
-      {/* Minimal Top Bar */}
-      <header className="w-full border-b border-charcoal/10">
-        <div className="max-w-[1440px] mx-auto px-6 md:px-16 lg:px-24 h-16 flex items-center justify-between gap-8">
-          <a
-            href="#top"
-            className="font-serif text-xl tracking-[-0.01em] font-normal text-ink whitespace-nowrap shrink-0"
-          >
-            Demo Web
-          </a>
+    <div className="min-h-screen flex flex-col bg-canvas text-charcoal selection:bg-accent selection:text-white">
+      {/* Global Header + Navigation */}
+      <Navbar
+        brand={storeConfig.brand}
+        categories={storeConfig.categories}
+        activeRoute={activeRoute}
+        cartCount={cartCount}
+        wishlistCount={wishlistIds.length}
+        enableWishlist={storeConfig.settings.enableWishlist}
+        onNavigate={(route) => navigate(route)}
+        onOpenCart={() => setCartOpen(true)}
+        onOpenSearch={() => setSearchOpen(true)}
+        onOpenWishlist={() => setWishlistOpen(true)}
+      />
 
-          <span className="text-[11px] uppercase tracking-[0.22em] font-medium text-taupe whitespace-nowrap shrink-0">
-            01 · Concept
-          </span>
-        </div>
-      </header>
+      {/* Main Page View */}
+      <main className="flex-1">
+        {activeRoute.page === 'home' && (
+          <HomeView
+            config={storeConfig}
+            wishlistIds={wishlistIds}
+            onNavigate={(route) => navigate(route)}
+            onQuickAdd={(prod) => handleAddToCart(prod, 1)}
+            onToggleWishlist={handleToggleWishlist}
+          />
+        )}
 
-      {/* Hero Section */}
-      <main id="top" className="flex-1 flex items-center">
-        <section
-          aria-label="Demo Web Hero"
-          className="w-full max-w-[1440px] mx-auto px-6 md:px-16 lg:px-24 py-12 md:py-20"
-        >
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-            {/* Editorial Copy Column */}
-            <div className="lg:col-span-6 space-y-8">
-              <motion.p
-                initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.9, ease }}
-                className="text-[11px] uppercase tracking-[0.24em] font-medium text-taupe"
-              >
-                Editorial Prototype · 2026
-              </motion.p>
+        {activeRoute.page === 'category' && (
+          <CatalogView
+            config={storeConfig}
+            categorySlug={activeRoute.slug}
+            initialSearchQuery={searchTerm}
+            wishlistIds={wishlistIds}
+            onNavigate={(route) => navigate(route)}
+            onQuickAdd={(prod) => handleAddToCart(prod, 1)}
+            onToggleWishlist={handleToggleWishlist}
+            onClearInitialSearch={() => setSearchTerm('')}
+          />
+        )}
 
-              <motion.h1
-                initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 28 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 1.1, delay: 0.1, ease }}
-                className="font-serif font-light text-ink tracking-[-0.02em] leading-[1.05] text-balance"
-                style={{ fontSize: 'clamp(3rem, 9vw, 6.75rem)' }}
-              >
-                Demo <em className="italic font-light text-bronze">Web</em>
-              </motion.h1>
+        {activeRoute.page === 'product' && (
+          <ProductDetailView
+            config={storeConfig}
+            productSlug={activeRoute.slug}
+            wishlistIds={wishlistIds}
+            onNavigate={(route) => navigate(route)}
+            onAddToCart={handleAddToCart}
+            onQuickAdd={(prod) => handleAddToCart(prod, 1)}
+            onToggleWishlist={handleToggleWishlist}
+          />
+        )}
 
-              <motion.p
-                initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 24 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 1.0, delay: 0.2, ease }}
-                className="text-base md:text-lg leading-[1.65] text-charcoal/80 max-w-[44ch]"
-              >
-                A quiet, stripped-back digital canvas built around proportion,
-                natural light, and measured typographic restraint.
-              </motion.p>
-
-              <motion.div
-                initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 1.0, delay: 0.3, ease }}
-                className="pt-2 flex flex-wrap items-center gap-6"
-              >
-                <button
-                  type="button"
-                  onClick={() => setDetailsOpen((prev) => !prev)}
-                  className="min-h-[44px] px-7 py-3 bg-charcoal text-ivory hover:bg-bronze transition-colors duration-300 text-[11px] uppercase tracking-[0.22em] font-medium rounded-[2px] inline-flex items-center gap-3 cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <span>{detailsOpen ? 'Hide Note' : 'Explore Demo'}</span>
-                  <ArrowUpRight className="w-3.5 h-3.5 stroke-[1.25]" />
-                </button>
-
-                <span className="text-[11px] uppercase tracking-[0.2em] font-medium text-taupe">
-                  Single-Section Preview
-                </span>
-              </motion.div>
-
-              {detailsOpen && (
-                <motion.div
-                  initial={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.5, ease }}
-                  className="pt-6 border-t border-charcoal/10 max-w-[46ch]"
-                >
-                  <p className="text-sm leading-[1.65] text-taupe">
-                    This hero layout is ready to expand whenever you want to add
-                    new sections, navigation items, or interactive modules.
-                  </p>
-                </motion.div>
-              )}
-            </div>
-
-            {/* Editorial Visual Column */}
-            <div className="lg:col-span-6 lg:pl-6">
-              <motion.div
-                initial={
-                  shouldReduceMotion
-                    ? { opacity: 1 }
-                    : { opacity: 0, clipPath: 'inset(0 0 100% 0)' }
-                }
-                animate={{ opacity: 1, clipPath: 'inset(0 0 0% 0)' }}
-                transition={{ duration: 1.2, delay: 0.15, ease }}
-                className="relative aspect-[4/5] sm:aspect-[4/3] lg:aspect-[3/4] max-h-[68vh] w-full overflow-hidden rounded-[2px] bg-bone border border-charcoal/10"
-              >
-                {!imageFailed ? (
-                  <motion.img
-                    initial={shouldReduceMotion ? { scale: 1 } : { scale: 1.12 }}
-                    animate={{ scale: 1 }}
-                    transition={{ duration: 1.35, delay: 0.15, ease }}
-                    src={heroEditorialImg}
-                    alt="Warm limestone architectural still life in morning sunlight"
-                    width={900}
-                    height={1200}
-                    referrerPolicy="no-referrer"
-                    onError={() => setImageFailed(true)}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full bg-bone flex items-center justify-center p-8 text-center">
-                    <span className="font-serif text-2xl font-light text-taupe tracking-wide">
-                      Demo Web
-                    </span>
-                  </div>
-                )}
-
-                {/* Subtle warm tonal veil */}
-                <div className="absolute inset-0 bg-ivory/10 pointer-events-none" />
-              </motion.div>
-            </div>
-          </div>
-        </section>
+        {activeRoute.page === 'contact' && (
+          <ContactView
+            config={storeConfig}
+            onNavigate={(route) => navigate(route)}
+          />
+        )}
       </main>
+
+      {/* Global Footer */}
+      <Footer
+        config={storeConfig}
+        onNavigate={(route) => navigate(route)}
+      />
+
+      {/* Subtle Fixed Mobile "View Cart" Bar when items are in bag */}
+      {cartCount > 0 && !cartOpen && (
+        <div className="md:hidden fixed bottom-4 inset-x-4 z-30">
+          <button
+            type="button"
+            onClick={() => setCartOpen(true)}
+            className="w-full min-h-[46px] px-5 py-2.5 bg-ink/95 text-white text-xs uppercase tracking-[0.18em] font-semibold rounded-[4px] shadow-lg flex items-center justify-between cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2">
+              <ShoppingBag className="w-4 h-4 text-accent" />
+              <span>View Bag ({cartCount})</span>
+            </span>
+            <span className="tabular-nums text-accent">
+              {storeConfig.settings.currencySymbol}
+              {cart
+                .reduce((s, i) => s + i.product.price * i.quantity, 0)
+                .toLocaleString('en-IN')}
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Floating Modals & Overlays */}
+      <CartCheckoutModal
+        isOpen={cartOpen}
+        onClose={() => setCartOpen(false)}
+        items={cart}
+        currencySymbol={storeConfig.settings.currencySymbol}
+        acceptedPayments={storeConfig.settings.acceptedPayments}
+        onUpdateQty={handleUpdateQty}
+        onRemoveItem={handleRemoveItem}
+        onClearCart={() => setCart([])}
+      />
+
+      <SearchOverlay
+        isOpen={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        config={storeConfig}
+        onNavigate={(route, q) => navigate(route, q)}
+      />
+
+      {storeConfig.settings.enableWishlist && (
+        <WishlistModal
+          isOpen={wishlistOpen}
+          onClose={() => setWishlistOpen(false)}
+          products={wishlistProducts}
+          currencySymbol={storeConfig.settings.currencySymbol}
+          onRemove={handleToggleWishlist}
+          onMoveToCart={(prod) => {
+            handleAddToCart(prod, 1);
+            setWishlistOpen(false);
+          }}
+          onSelectProduct={(slug) => {
+            navigate({ page: 'product', slug });
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        />
+      )}
     </div>
   );
 }

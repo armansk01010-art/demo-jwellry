@@ -1,31 +1,64 @@
 @import "tailwindcss";
 
 @theme {
-  --color-ivory: #F7F3EC;
-  --color-bone: #EFE9DF;
-  --color-sand: #D9CFC0;
-  --color-taupe: #8C7F70;
-  --color-charcoal: #1C1B19;
-  --color-ink: #0F0E0D;
-  --color-bronze: #A88B5A;
+  --color-canvas: #F8F5F0;
+  --color-surface: #F0EDE8;
+  --color-paper: #FFFFFF;
+  --color-charcoal: #333333;
+  --color-ink: #222220;
+  --color-muted: #555555;
+  --color-line: #DDDDDD;
+  --color-accent: #C6A15A;
+  --color-accent-dark: #AE8A46;
 
   --font-serif: "Cormorant Garamond", Georgia, serif;
-  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Manrope", -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 @layer base {
-  html,
-  body {
-    background-color: var(--color-ivory);
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--color-canvas);
     color: var(--color-charcoal);
     font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-charcoal);
     overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4, .font-heading {
+    font-family: var(--font-serif);
+    color: var(--color-ink);
   }
 }
 
+/* Smooth fade-in-up reveal for sections */
+@keyframes fadeSlideUp {
+  0% {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-section-in {
+  animation: fadeSlideUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   *,
   *::before,
   *::after {
